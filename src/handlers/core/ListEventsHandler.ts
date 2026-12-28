@@ -1,4 +1,5 @@
-import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { isProviderRefusal } from "../../utils/provider-error.js";
+import { CallToolResult, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { OAuth2Client } from "google-auth-library";
 import { BaseToolHandler } from "./BaseToolHandler.js";
 import { calendar_v3 } from '@googleapis/calendar';
@@ -205,12 +206,22 @@ export class ListEventsHandler extends BaseToolHandler {
             const responses = await batchHandler.executeBatch(requests);
             const { events, errors } = this.processBatchResponses(responses, calendarIds);
 
+            // Every calendar refused: fail the call instead of returning no events.
+            if (errors.length === calendarIds.length) {
+                const refused = responses.find(response => isProviderRefusal(response.statusCode));
+                if (refused) {
+                    this.handleGoogleApiError({ response: { status: refused.statusCode, data: refused.body } });
+                }
+            }
+
             if (errors.length > 0) {
                 process.stderr.write(`Some calendars had errors: ${errors.map(e => `${e.calendarId}: ${e.error}`).join(', ')}\n`);
             }
 
             return this.sortEventsByStartTime(events);
         } catch (error) {
+            // Already classified above; do not wrap it again.
+            if (error instanceof McpError) throw error;
             if (this.isBrokerErrorSanitizationEnabled()) {
                 throw this.handleGoogleApiError(error);
             }

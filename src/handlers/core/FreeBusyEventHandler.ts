@@ -1,3 +1,4 @@
+import { isProviderRefusal, providerStatusOf } from "../../utils/provider-error.js";
 import { BaseToolHandler } from './BaseToolHandler.js';
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { OAuth2Client } from "google-auth-library";
@@ -92,10 +93,16 @@ export class FreeBusyEventHandler extends BaseToolHandler {
           // Log but don't fail - other accounts might succeed
           const message = error instanceof Error ? error.message : String(error);
           process.stderr.write(`Warning: FreeBusy query failed for account "${accountId}": ${message}\n`);
-          return { accountId, result: null, error: message, calendarsQueried: calendarsForAccount };
+          return { accountId, result: null, error: message, cause: error, calendarsQueried: calendarsForAccount };
         }
       })
     );
+
+    // A refusal on every account is a failed call, not a set of missing calendars.
+    if (results.every(({ result }) => !result)) {
+      const refusal = results.find(item => isProviderRefusal(providerStatusOf(item.cause)));
+      if (refusal) throw refusal.cause;
+    }
 
     // Merge results from all accounts
     // For each calendar, prefer results without errors

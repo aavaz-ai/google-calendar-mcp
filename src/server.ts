@@ -16,6 +16,7 @@ import {
   probeBrokerCalendarAccess,
   readBrokerBearer
 } from './auth/brokerBearer.js';
+import { providerErrorResult, providerStatusOf } from './utils/provider-error.js';
 
 // Import tool registry
 import { ToolRegistry } from './tools/registry.js';
@@ -418,8 +419,14 @@ export class GoogleCalendarMcpServer {
   private async executeWithHandler(handler: any, args: any): Promise<{ content: Array<{ type: "text"; text: string }> }> {
     await this.ensureAuthenticated();
 
-    const result = await handler.runTool(args, this.accounts);
-    return result;
+    try {
+      return await handler.runTool(args, this.accounts);
+    } catch (error) {
+      // The SDK turns a thrown error into text only, which would drop the status.
+      const status = providerStatusOf(error);
+      if (status === undefined) throw error;
+      return providerErrorResult(error, status) as { content: Array<{ type: "text"; text: string }> };
+    }
   }
 
   async start(): Promise<void> {
