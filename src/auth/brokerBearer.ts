@@ -1,5 +1,6 @@
 import { OAuth2Client } from 'google-auth-library';
 import { calendar as createCalendarClient } from '@googleapis/calendar';
+import { providerStatusOf, withProviderStatus } from '../utils/provider-error.js';
 
 export const BROKER_BEARER_ENV = 'GOOGLE_CALENDAR_OAUTH_BEARER';
 export const BROKER_ACCOUNT_ID = 'default';
@@ -58,11 +59,28 @@ export async function probeBrokerCalendarAccess(oauth2Client: OAuth2Client): Pro
     });
     await calendar.calendarList.list({ maxResults: 1 });
   } catch (error) {
-    const status =
-      typeof error === 'object' && error !== null && 'response' in error
-        ? (error.response as { status?: unknown } | undefined)?.status
-        : undefined;
+    const status = providerStatusOf(error);
     const statusSuffix = typeof status === 'number' ? ` (HTTP ${status})` : '';
-    throw new Error(`Broker-supplied Google Calendar token failed the calendar-list access probe${statusSuffix}`);
+    const failure = new BrokerProbeError(
+      `Broker-supplied Google Calendar token failed the calendar-list access probe${statusSuffix}`
+    );
+    throw status === undefined ? failure : withProviderStatus(failure, status);
   }
+}
+
+export class BrokerProbeError extends Error {}
+
+/** Startup failed for a reason that a later attempt may not hit. */
+export const TRANSIENT_STARTUP_EXIT_CODE = 2;
+
+/**
+ * 2 when the startup probe met a rate limit, a timeout, a 5xx or no answer at
+ * all; 1 for refused credentials and every other startup failure.
+ */
+export function startupExitCode(error: unknown): number {
+  if (!(error instanceof BrokerProbeError)) return 1;
+  const status = providerStatusOf(error);
+  return status === undefined || status === 408 || status === 429 || status >= 500
+    ? TRANSIENT_STARTUP_EXIT_CODE
+    : 1;
 }

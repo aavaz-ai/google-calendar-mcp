@@ -99,6 +99,22 @@ describe('CLI Entry (index.ts)', () => {
     expect(process.stderr.write).toHaveBeenCalledWith(expect.stringContaining('Failed to start server'));
   });
 
+  it.each([
+    [401, 1],
+    [403, 1],
+    [429, 2],
+    [503, 2],
+    [undefined, 2]
+  ])('exits after a startup probe answered %s with code %i', async (status, code) => {
+    const { BrokerProbeError } = await importIndexModule().then(() => import('../../../auth/brokerBearer.js'));
+    const failure = Object.assign(new BrokerProbeError('probe failed'), { providerStatus: status });
+    state.serverInitialize.mockRejectedValue(failure);
+    const mod = await import('../../../index.js');
+    mockProcessExit();
+
+    await expect(mod.main()).rejects.toThrow(`EXIT:${code}`);
+  });
+
   it('rejects invalid auth account ids', async () => {
     const mod = await importIndexModule();
     mockProcessExit();

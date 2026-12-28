@@ -7,6 +7,7 @@ import { getCredentialsProjectId } from "../../auth/utils.js";
 import { CalendarRegistry } from "../../services/CalendarRegistry.js";
 import { validateAccountId } from "../../auth/paths.js";
 import { convertToRFC3339 } from "../../utils/datetime.js";
+import { providerStatusOf, withProviderStatus } from "../../utils/provider-error.js";
 
 
 export abstract class BaseToolHandler<TArgs = any> {
@@ -343,22 +344,6 @@ export abstract class BaseToolHandler<TArgs = any> {
         return isBrokerBearerMode();
     }
 
-    private extractProviderStatus(error: unknown): number | undefined {
-        if (typeof error !== 'object' || error === null) {
-            return undefined;
-        }
-
-        const candidate = error as {
-            response?: { status?: unknown };
-            status?: unknown;
-            code?: unknown;
-        };
-        const statuses = [candidate.response?.status, candidate.status, candidate.code];
-        return statuses.find((status): status is number =>
-            typeof status === 'number' && Number.isInteger(status)
-        );
-    }
-
     private getBrokerProviderFailure(status: number | undefined): { code: ErrorCode; message: string } {
         switch (status) {
             case 400:
@@ -392,8 +377,20 @@ export abstract class BaseToolHandler<TArgs = any> {
     }
 
     protected handleGoogleApiError(error: unknown): never {
+        const status = providerStatusOf(error);
+        try {
+            this.throwClassifiedApiError(error);
+        } catch (classified) {
+            if (status !== undefined && classified instanceof Error) {
+                throw withProviderStatus(classified, status);
+            }
+            throw classified;
+        }
+    }
+
+    private throwClassifiedApiError(error: unknown): never {
         if (this.isBrokerErrorSanitizationEnabled()) {
-            const failure = this.getBrokerProviderFailure(this.extractProviderStatus(error));
+            const failure = this.getBrokerProviderFailure(providerStatusOf(error));
             throw new McpError(failure.code, failure.message);
         }
 

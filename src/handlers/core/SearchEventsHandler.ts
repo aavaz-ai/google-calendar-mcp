@@ -1,3 +1,4 @@
+import { isProviderRefusal, providerStatusOf } from "../../utils/provider-error.js";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { OAuth2Client } from "google-auth-library";
 import { SearchEventsInput } from "../../tools/registry.js";
@@ -63,6 +64,8 @@ export class SearchEventsHandler extends BaseToolHandler {
         const allEvents: ExtendedEvent[] = [];
         const queriedCalendarIds: string[] = [];
 
+        const failures: unknown[] = [];
+
         await Promise.all(
             Array.from(accountCalendarMap.entries()).map(async ([accountId, calendarIds]) => {
                 const client = selectedAccounts.get(accountId)!;
@@ -84,6 +87,7 @@ export class SearchEventsHandler extends BaseToolHandler {
                     } catch (error) {
                         // For multi-calendar, log but continue
                         if (accountCalendarMap.size > 1 || calendarIds.length > 1) {
+                            failures.push(error);
                             const message = error instanceof Error ? error.message : String(error);
                             resolutionWarnings.push(`Failed to search calendar "${calendarId}" on account "${accountId}": ${message}`);
                         } else {
@@ -93,6 +97,12 @@ export class SearchEventsHandler extends BaseToolHandler {
                 }
             })
         );
+
+        // Every calendar refused: fail the call instead of returning no events.
+        if (queriedCalendarIds.length === 0) {
+            const refusal = failures.find(error => isProviderRefusal(providerStatusOf(error)));
+            if (refusal) throw refusal;
+        }
 
         // Sort events chronologically
         this.sortEventsByStartTime(allEvents);

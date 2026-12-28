@@ -7,6 +7,7 @@ import { join, dirname } from "path";
 // Import modular components
 import { initializeOAuth2Client } from './auth/client.js';
 import { AuthServer } from './auth/server.js';
+import { startupExitCode } from './auth/brokerBearer.js';
 
 // Get package version
 const __filename = fileURLToPath(import.meta.url);
@@ -30,7 +31,7 @@ async function main() {
 
   } catch (error: unknown) {
     process.stderr.write(`Failed to start server: ${error instanceof Error ? error.message : error}\n`);
-    process.exit(1);
+    process.exit(startupExitCode(error));
   }
 }
 
